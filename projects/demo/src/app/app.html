@@ -1,0 +1,28 @@
+<div class="layout">
+  <header class="topbar">
+    <div class="topbar__inner">
+      <a class="brand" routerLink="/">
+        <span class="brand__mark">@ngrithms</span>
+        <span class="brand__name">/hotkey</span>
+      </a>
+      <nav class="nav">
+        <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Home</a>
+        <a routerLink="/live-demo" routerLinkActive="active">Live demo</a>
+      </nav>
+      <a
+        class="github"
+        href="https://github.com/aboudbadra/ngrithms-hotkeys"
+        target="_blank"
+        rel="noopener"
+      >
+        GitHub →
+      </a>
+    </div>
+  </header>
+
+  <main class="content">
+    <router-outlet></router-outlet>
+  </main>
+
+  <ngr-hotkey-cheatsheet />
+</div>

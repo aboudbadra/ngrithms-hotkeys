@@ -1,0 +1,37 @@
+{
+  "name": "@ngrithms/hotkeys",
+  "version": "0.1.0",
+  "description": "Modern Angular keyboard-shortcut library — standalone, signals-first, provideHotkeys(), scopes, sequences, SSR-safe, zero dependencies.",
+  "keywords": [
+    "angular",
+    "hotkey",
+    "hotkeys",
+    "keyboard-shortcut",
+    "shortcut",
+    "keybinding",
+    "cmd-k",
+    "command-palette",
+    "standalone",
+    "signals",
+    "ngrithms"
+  ],
+  "author": "Aboud Badra <albadra.aboud@gmail.com>",
+  "license": "MIT",
+  "homepage": "https://github.com/aboudbadra/ngrithms-hotkeys",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aboudbadra/ngrithms-hotkeys.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aboudbadra/ngrithms-hotkeys/issues"
+  },
+  "peerDependencies": {
+    "@angular/common": ">=17.2.0 <22.0.0",
+    "@angular/core": ">=17.2.0 <22.0.0",
+    "rxjs": ">=7.0.0"
+  },
+  "dependencies": {
+    "tslib": "^2.3.0"
+  },
+  "sideEffects": false
+}
