@@ -182,4 +182,120 @@ describe('HotkeysService', () => {
       document.body.removeChild(input);
     });
   });
+
+  describe('multi-combo bindings', () => {
+    it('fires the same handler for any of the registered combos', () => {
+      const svc = setup();
+      const handler = vi.fn();
+      svc.register({ keys: ['mod+s', 'mod+shift+s'], handler });
+      press('s', { ctrlKey: true });
+      expect(handler).toHaveBeenCalledTimes(1);
+      press('s', { ctrlKey: true, shiftKey: true });
+      expect(handler).toHaveBeenCalledTimes(2);
+    });
+
+    it('lastTriggered reports the specific combo that fired, not the first one', () => {
+      const svc = setup();
+      svc.register({ keys: ['mod+s', 'mod+shift+s'], handler: () => undefined });
+      press('s', { ctrlKey: true, shiftKey: true });
+      expect(svc.lastTriggered()?.combo).toBe('mod+shift+s');
+    });
+
+    it('exposes the original keys shape via registered()', () => {
+      const svc = setup();
+      svc.register({ keys: ['mod+s', 'mod+shift+s'], description: 'Save', handler: () => undefined });
+      svc.register({ keys: 'mod+k', description: 'Search', handler: () => undefined });
+      const list = svc.registered();
+      expect(list[0].keys).toEqual(['mod+s', 'mod+shift+s']);
+      expect(list[1].keys).toBe('mod+k');
+    });
+  });
+
+  describe('conflict warning', () => {
+    let warnSpy: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      warnSpy.mockRestore();
+    });
+
+    it('warns when two bindings share combo + scope', () => {
+      const svc = setup();
+      svc.register({ keys: 'mod+k', description: 'Palette', handler: () => undefined });
+      svc.register({ keys: 'mod+k', description: 'Search', handler: () => undefined });
+      expect(warnSpy).toHaveBeenCalledOnce();
+      expect(warnSpy.mock.calls[0][0]).toMatch(/Two bindings registered for "mod\+k"/);
+    });
+
+    it('does NOT warn when same combo is in different scopes (intentional shadow)', () => {
+      const svc = setup();
+      svc.register({ keys: 'escape', description: 'Global escape', handler: () => undefined });
+      svc.register({
+        keys: 'escape',
+        scope: 'modal',
+        description: 'Close modal',
+        handler: () => undefined,
+      });
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('respects allowDuplicateBindings: true to silence', () => {
+      const svc = setup({ allowDuplicateBindings: true });
+      svc.register({ keys: 'mod+k', handler: () => undefined });
+      svc.register({ keys: 'mod+k', handler: () => undefined });
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('checks each combo of a multi-combo binding for conflicts', () => {
+      const svc = setup();
+      svc.register({ keys: 'mod+shift+s', description: 'Save as', handler: () => undefined });
+      svc.register({
+        keys: ['mod+s', 'mod+shift+s'],
+        description: 'Save',
+        handler: () => undefined,
+      });
+      expect(warnSpy).toHaveBeenCalledOnce();
+      expect(warnSpy.mock.calls[0][0]).toMatch(/"mod\+shift\+s"/);
+    });
+  });
+
+  describe('reserved-shortcut warning', () => {
+    let warnSpy: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      warnSpy.mockRestore();
+    });
+
+    it('warns when registering a reserved combo like mod+n', () => {
+      const svc = setup();
+      svc.register({ keys: 'mod+n', handler: () => undefined });
+      expect(warnSpy).toHaveBeenCalledOnce();
+      expect(warnSpy.mock.calls[0][0]).toMatch(/reserved by the browser/);
+    });
+
+    it('does not warn for non-reserved combos', () => {
+      const svc = setup();
+      svc.register({ keys: 'mod+s', handler: () => undefined });
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('respects allowReservedShortcuts: true to silence', () => {
+      const svc = setup({ allowReservedShortcuts: true });
+      svc.register({ keys: 'mod+n', handler: () => undefined });
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not warn for multi-step sequences (g i is fine)', () => {
+      const svc = setup();
+      svc.register({ keys: 'g i', handler: () => undefined });
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+  });
 });

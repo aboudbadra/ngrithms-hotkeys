@@ -13,16 +13,33 @@ import {
   ComboStep,
   isEditableTarget,
   isMacPlatform,
-  parseHotkey,
+  parseHotkeyMulti,
+  reservedComboReason,
   stepMatchesEvent,
 } from '../internal/key-utils';
 import { HOTKEY_CONFIG } from '../tokens/config.token';
 import type { HotkeyBinding, HotkeyTriggerEvent } from '../types/hotkey-config';
 
-interface StoredBinding extends HotkeyBinding {
+/** Internal record. Public consumers see `HotkeyBinding` via `registered()`. */
+interface StoredBinding {
   readonly id: number;
-  readonly steps: ComboStep[];
+  readonly keys: HotkeyBinding['keys'];
+  /** Normalized to an array regardless of whether the user passed a string. */
+  readonly comboStrings: readonly string[];
+  /** Parsed counterparts of `comboStrings`, parallel-indexed. */
+  readonly combos: readonly ComboStep[][];
   readonly scope: string;
+  readonly category?: string;
+  readonly description?: string;
+  readonly allowInInputs?: boolean;
+  readonly preventDefault?: boolean;
+  readonly handler: (event: KeyboardEvent) => void;
+}
+
+/** Internal match result — points at the specific combo that fired. */
+interface BindingMatch {
+  readonly binding: StoredBinding;
+  readonly comboIndex: number;
 }
 
 /**
@@ -31,6 +48,10 @@ interface StoredBinding extends HotkeyBinding {
  * Bindings are registered either programmatically via `register()` or
  * declaratively via the `(ngrHotkey)` directive (recommended — the directive
  * auto-unregisters on destroy).
+ *
+ * A single binding can listen for multiple combos by passing `keys` as an
+ * array (e.g. `['mod+s', 'mod+shift+s']`). The handler fires once when any of
+ * them matches; the `HotkeyTriggerEvent.combo` reports which one actually fired.
  *
  * Matching is global at the `document` level. When multiple bindings share a
  * combo, scope precedence wins: bindings in the active (top-of-stack) scope
@@ -58,7 +79,7 @@ export class HotkeysService {
 
   /** All currently-registered bindings (read-only view for cheatsheets). */
   readonly registered: Signal<readonly HotkeyBinding[]> = computed(() =>
-    this._bindings().map(({ id: _id, steps: _steps, ...pub }) => pub),
+    this._bindings().map((b) => publicShape(b)),
   );
 
   /** Top-of-stack scope. Bindings in this scope (or `'global'`) are active. */
@@ -89,12 +110,29 @@ export class HotkeysService {
   register(binding: HotkeyBinding): () => void {
     if (!this.isBrowser) return () => undefined;
 
+    const comboStrings: readonly string[] =
+      typeof binding.keys === 'string' ? [binding.keys] : [...binding.keys];
+    const combos = parseHotkeyMulti(binding.keys);
+
+    const scope = binding.scope ?? 'global';
     const stored: StoredBinding = {
-      ...binding,
       id: this.nextId++,
-      steps: parseHotkey(binding.keys),
-      scope: binding.scope ?? 'global',
+      keys: binding.keys,
+      comboStrings,
+      combos,
+      scope,
+      category: binding.category,
+      description: binding.description,
+      allowInInputs: binding.allowInInputs,
+      preventDefault: binding.preventDefault,
+      handler: binding.handler,
     };
+
+    if (typeof ngDevMode === 'undefined' || ngDevMode) {
+      this.maybeWarnConflict(stored);
+      this.maybeWarnReserved(stored);
+    }
+
     this._bindings.update((list) => [...list, stored]);
     this.ensureListener();
 
@@ -161,15 +199,7 @@ export class HotkeysService {
     }
 
     // Second pass: is any longer binding still in progress (newBuffer is a prefix)?
-    const isPrefix = candidates.some(
-      (b) =>
-        (b.scope === 'global' || b.scope === activeScope) &&
-        b.steps.length > newBuffer.length &&
-        this.bufferMatchesPrefix(newBuffer, b.steps) &&
-        this.respectsInputFilter(b, editable),
-    );
-
-    if (isPrefix) {
+    if (this.hasPrefixMatch(candidates, newBuffer, activeScope, editable)) {
       this.sequenceBuffer = newBuffer;
       this.scheduleSequenceTimeout();
       return;
@@ -183,14 +213,7 @@ export class HotkeysService {
       this.fire(freshMatch, e);
       return;
     }
-    const freshIsPrefix = candidates.some(
-      (b) =>
-        (b.scope === 'global' || b.scope === activeScope) &&
-        b.steps.length > 1 &&
-        this.bufferMatchesPrefix(freshBuffer, b.steps) &&
-        this.respectsInputFilter(b, editable),
-    );
-    if (freshIsPrefix) {
+    if (this.hasPrefixMatch(candidates, freshBuffer, activeScope, editable)) {
       this.sequenceBuffer = freshBuffer;
       this.scheduleSequenceTimeout();
     }
@@ -201,25 +224,39 @@ export class HotkeysService {
     buffer: ComboStep[],
     activeScope: string,
     editable: boolean,
-  ): StoredBinding | null {
+  ): BindingMatch | null {
     // Prefer the active scope over global when both match the same combo.
-    const exact = (b: StoredBinding) =>
-      b.steps.length === buffer.length &&
-      b.steps.every((s, i) => stepEquals(s, buffer[i])) &&
-      this.respectsInputFilter(b, editable);
+    const findIn = (scope: string): BindingMatch | null => {
+      for (const b of bindings) {
+        if (b.scope !== scope) continue;
+        if (!this.respectsInputFilter(b, editable)) continue;
+        const idx = exactComboIndex(b, buffer);
+        if (idx !== -1) return { binding: b, comboIndex: idx };
+      }
+      return null;
+    };
 
-    const inActiveScope = bindings.find((b) => b.scope === activeScope && exact(b));
-    if (inActiveScope !== undefined) return inActiveScope;
+    const inActiveScope = findIn(activeScope);
+    if (inActiveScope !== null) return inActiveScope;
     if (activeScope !== 'global') {
-      const inGlobal = bindings.find((b) => b.scope === 'global' && exact(b));
-      if (inGlobal !== undefined) return inGlobal;
+      const inGlobal = findIn('global');
+      if (inGlobal !== null) return inGlobal;
     }
     return null;
   }
 
-  private bufferMatchesPrefix(buffer: ComboStep[], steps: ComboStep[]): boolean {
-    if (buffer.length > steps.length) return false;
-    return buffer.every((s, i) => stepEquals(s, steps[i]));
+  private hasPrefixMatch(
+    bindings: readonly StoredBinding[],
+    buffer: ComboStep[],
+    activeScope: string,
+    editable: boolean,
+  ): boolean {
+    return bindings.some(
+      (b) =>
+        (b.scope === 'global' || b.scope === activeScope) &&
+        this.respectsInputFilter(b, editable) &&
+        b.combos.some((c) => c.length > buffer.length && bufferIsPrefixOf(buffer, c)),
+    );
   }
 
   private respectsInputFilter(b: StoredBinding, editable: boolean): boolean {
@@ -228,18 +265,19 @@ export class HotkeysService {
     return allow;
   }
 
-  private fire(b: StoredBinding, e: KeyboardEvent): void {
-    const preventDefault = b.preventDefault ?? this.config.preventDefault;
+  private fire(match: BindingMatch, e: KeyboardEvent): void {
+    const { binding, comboIndex } = match;
+    const preventDefault = binding.preventDefault ?? this.config.preventDefault;
     if (preventDefault) e.preventDefault();
     const event: HotkeyTriggerEvent = {
-      combo: b.keys,
-      scope: b.scope,
+      combo: binding.comboStrings[comboIndex],
+      scope: binding.scope,
       ts: Date.now(),
     };
     this._lastTriggered.set(event);
     this.trigger$.next(event);
     try {
-      b.handler(e);
+      binding.handler(e);
     } catch (err) {
       // Don't let a handler error tear down the listener for everything else.
       console.error('[@ngrithms/hotkeys] handler threw', err);
@@ -264,6 +302,60 @@ export class HotkeysService {
     this.sequenceBuffer = [];
     this.clearSequenceTimer();
   }
+
+  private maybeWarnConflict(stored: StoredBinding): void {
+    if (this.config.allowDuplicateBindings) return;
+    for (const existing of this._bindings()) {
+      if (existing.scope !== stored.scope) continue;
+      for (let i = 0; i < stored.combos.length; i++) {
+        const newCombo = stored.combos[i];
+        for (let j = 0; j < existing.combos.length; j++) {
+          if (combosAreEqual(newCombo, existing.combos[j])) {
+            const combo = stored.comboStrings[i];
+            const existingLabel = existing.description ?? `(no description, id ${existing.id})`;
+            const newLabel = stored.description ?? `(no description, id ${stored.id})`;
+            console.warn(
+              `[@ngrithms/hotkeys] Two bindings registered for "${combo}" in scope "${stored.scope}". ` +
+                `The later registration will be shadowed.\n` +
+                `  • ${existingLabel}\n` +
+                `  • ${newLabel} ← new\n` +
+                `Set provideHotkeys({ allowDuplicateBindings: true }) to silence.`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  private maybeWarnReserved(stored: StoredBinding): void {
+    if (this.config.allowReservedShortcuts) return;
+    for (let i = 0; i < stored.combos.length; i++) {
+      const combo = stored.combos[i];
+      // Single-step combos with a modifier are the only realistic OS-reserved ones.
+      // Skip sequence shortcuts.
+      if (combo.length !== 1) continue;
+      const reason = reservedComboReason(combo[0]);
+      if (reason !== null) {
+        console.warn(
+          `[@ngrithms/hotkeys] "${stored.comboStrings[i]}" is reserved by the browser / OS (${reason}) ` +
+            `and cannot be intercepted from JavaScript. The binding will not fire. ` +
+            `See https://github.com/aboudbadra/ngrithms-hotkeys#reserved-shortcuts`,
+        );
+      }
+    }
+  }
+}
+
+function publicShape(b: StoredBinding): HotkeyBinding {
+  return {
+    keys: b.keys,
+    handler: b.handler,
+    scope: b.scope,
+    category: b.category,
+    description: b.description,
+    allowInInputs: b.allowInInputs,
+    preventDefault: b.preventDefault,
+  };
 }
 
 function eventToComboStep(e: KeyboardEvent): ComboStep {
@@ -290,6 +382,42 @@ function stepEquals(spec: ComboStep, actual: ComboStep): boolean {
   if (spec.shift !== actual.shift) return false;
   return true;
 }
+
+function exactComboIndex(b: StoredBinding, buffer: ComboStep[]): number {
+  for (let i = 0; i < b.combos.length; i++) {
+    const combo = b.combos[i];
+    if (combo.length !== buffer.length) continue;
+    if (combo.every((s, j) => stepEquals(s, buffer[j]))) return i;
+  }
+  return -1;
+}
+
+function bufferIsPrefixOf(buffer: ComboStep[], combo: ComboStep[]): boolean {
+  if (buffer.length > combo.length) return false;
+  return buffer.every((s, i) => stepEquals(s, combo[i]));
+}
+
+function combosAreEqual(a: ComboStep[], b: ComboStep[]): boolean {
+  // Compare parsed combos directly (modifier-by-modifier, key, sequence length).
+  // We do NOT collapse `mod` into ctrl/meta here — `mod+s` and `meta+s` may or
+  // may not collide depending on platform, but they're written differently so
+  // we treat them as distinct registrations. The runtime matcher handles the
+  // platform resolution; the warning is about literal source-level collisions.
+  if (a.length !== b.length) return false;
+  return a.every((sa, i) => {
+    const sb = b[i];
+    return (
+      sa.key === sb.key &&
+      sa.mod === sb.mod &&
+      sa.meta === sb.meta &&
+      sa.ctrl === sb.ctrl &&
+      sa.alt === sb.alt &&
+      sa.shift === sb.shift
+    );
+  });
+}
+
+declare const ngDevMode: boolean | undefined;
 
 // Re-export the event matcher used elsewhere so the rest of the lib has one path.
 export { stepMatchesEvent };

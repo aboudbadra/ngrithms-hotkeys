@@ -58,9 +58,10 @@ That's it. The directive registers on init and unregisters on destroy. No `ngOnD
 
 | Input | Type | What it does |
 |---|---|---|
-| `hotkey` | `string` *(required)* | The combo. Examples: `'mod+s'`, `'shift+/'`, `'g i'`, `'escape'`. |
+| `hotkey` | `string \| string[]` *(required)* | The combo, or an array of combos that all map to this handler. Examples: `'mod+s'`, `'g i'`, `['mod+s', 'mod+shift+s']`. |
 | `hotkeyDescription` | `string` | Human-readable label for the cheatsheet. Without it, the binding is hidden from the cheatsheet. |
 | `hotkeyScope` | `string` | Logical group. Defaults to the nearest `[ngrHotkeyScope]`, or `'global'`. |
+| `hotkeyCategory` | `string` | Optional sub-grouping label for the cheatsheet (e.g. `"Navigation"`, `"Editing"`). Bindings with the same category appear under a shared subheader within their scope. |
 | `hotkeyAllowInInputs` | `boolean` | Let this binding fire when focus is in an input/textarea/contenteditable. |
 | `hotkeyPreventDefault` | `boolean` | Override the global `preventDefault` for this one binding. |
 
@@ -85,6 +86,16 @@ g d              press G, then D within 1 second
 ### The `mod` keyword
 
 Every modern keyboard-driven app uses one logical "primary modifier" that maps to Cmd on Mac and Ctrl elsewhere — VS Code, Linear, Notion, GitHub, Slack all do this. `mod` is that modifier. Use `meta` or `ctrl` explicitly if you really mean one platform only.
+
+### Multi-combo per binding
+
+Sometimes you want two combos to do the same thing — `mod+s` *and* `mod+shift+s` both save, `mod+/` *and* `?` both open help. Pass an array and skip the duplicate registration:
+
+```html
+<button (ngrHotkey)="save()" [hotkey]="['mod+s', 'mod+shift+s']" hotkeyDescription="Save">Save</button>
+```
+
+The handler fires when **any** of the combos matches. In the cheatsheet, the first combo renders prominently and the rest appear as muted "or" badges next to it. The `HotkeyTriggerEvent.combo` field reports which specific combo actually fired — useful if you want to analytics on it.
 
 ### A note on non-US keyboard layouts
 
@@ -122,6 +133,8 @@ provideHotkeys({
   allowInInputs: false,
   sequenceTimeoutMs: 1000,
   preventDefault: true,
+  allowDuplicateBindings: false,
+  allowReservedShortcuts: false,
 });
 ```
 
@@ -158,13 +171,27 @@ When a binding matches, should we call `event.preventDefault()` so the browser d
 
 Most of the time, yes — you defined the shortcut, you want your handler to win. Override per-binding if you want the browser default *too* (rare).
 
+### `allowDuplicateBindings` — default `false`
+
+In development builds, registering two bindings with the same combo in the same scope emits a `console.warn`. This catches the bug where two components both bind `mod+k` and one silently shadows the other — a problem that's nearly impossible to debug without the warning.
+
+The warning only fires for **same-scope** collisions. Cross-scope shadowing (e.g. a modal binding `escape` while a global `escape` exists) is intentional and never warns. Production builds never emit the warning regardless of this setting.
+
+Set `true` if you deliberately layer multiple handlers on the same combo and don't want the noise.
+
+### `allowReservedShortcuts` — default `false`
+
+In development builds, registering a combo the browser/OS reserves (`mod+n`, `mod+t`, `mod+w`, `mod+shift+n`, etc.) emits a `console.warn` with the reason it won't fire. Catches the exact "why isn't this triggering?" frustration these combos cause — you find out at registration time instead of in production. Production builds never emit the warning regardless.
+
+Set `true` to silence — useful when you know your app is wrapped in something (Electron, an iframe with `sandbox` permissions, a kiosk shell) that lets you intercept these.
+
 ## Use case 1 — global app shortcuts
 
 The "save," "new," "search" shortcuts every productivity app has.
 
 ```html
 <button (ngrHotkey)="save()" hotkey="mod+s" hotkeyDescription="Save">Save</button>
-<button (ngrHotkey)="newItem()" hotkey="mod+n" hotkeyDescription="New">New</button>
+<button (ngrHotkey)="newItem()" hotkey="c" hotkeyDescription="Create new">New</button>
 <button (ngrHotkey)="search()" hotkey="/" hotkeyDescription="Focus search">/</button>
 ```
 
@@ -252,7 +279,33 @@ import { HotkeyCheatsheetComponent } from '@ngrithms/hotkeys/cheatsheet';
 export class App {}
 ```
 
-Press `?` (configurable) to toggle. Only bindings with a `hotkeyDescription` show up; bindings are grouped by `scope`. Theme it with CSS custom properties:
+Press `?` (configurable) to toggle. Only bindings with a `hotkeyDescription` show up; bindings are grouped by `scope`.
+
+### Searchable
+
+For apps with many shortcuts, opt into a filter input above the list:
+
+```html
+<ngr-hotkey-cheatsheet [searchable]="true" />
+```
+
+The filter matches against the description, the combo string, and the rendered display (so `'⌘S'` matches `mod+s`). Off by default — overkill for apps with five shortcuts.
+
+### Categories
+
+Group bindings within a scope under sub-headers by setting `hotkeyCategory` on the directive (or `category` on a service registration):
+
+```html
+<button (ngrHotkey)="save()"     hotkey="mod+s"  hotkeyCategory="Editing"    hotkeyDescription="Save">Save</button>
+<button (ngrHotkey)="undo()"     hotkey="mod+z"  hotkeyCategory="Editing"    hotkeyDescription="Undo">Undo</button>
+<button (ngrHotkey)="palette()"  hotkey="mod+k"  hotkeyCategory="Navigation" hotkeyDescription="Command palette">⌘K</button>
+```
+
+The cheatsheet shows a single "global" scope header, then sub-headers for "Editing" and "Navigation" with the bindings under each. Uncategorized bindings render first.
+
+### Theming
+
+Override CSS custom properties on the component:
 
 ```css
 ngr-hotkey-cheatsheet {
@@ -322,11 +375,15 @@ You can import and use the library anywhere in your code, including SSR-rendered
 | Cross-platform `mod` | Manual `meta` vs `ctrl` branching | Auto-resolved via `mod` keyword |
 | Scopes | None | Stack-based via `[ngrHotkeyScope]` |
 | Sequences (`g i`) | No | Yes |
+| Multi-combo per binding | Yes (one of the few areas it had) | Yes (parity) |
+| Dev-mode conflict warning | No | Yes — catches silent shadowing |
+| Reserved-combo warning | No | Yes — flags `mod+n`, `mod+t`, etc. at registration |
 | Input filtering | One global boolean | Per-binding, distinguishes `contenteditable` |
-| Cheatsheet | Built-in, hard to theme | Optional secondary entry, themable via CSS vars |
+| Cheatsheet | Built-in, hard to theme | Optional secondary entry, themable, searchable, category groups |
 | Standalone / signals | ✗ | ✓ |
 | SSR-safe | ✗ | ✓ |
 | Runtime deps | `hotkeys.js` | None |
+| Bundle (gz) | ~10 KB (lib) + `hotkeys.js` | ~9 KB core, ~13 KB with cheatsheet |
 
 ## License
 

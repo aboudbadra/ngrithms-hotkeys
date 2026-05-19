@@ -29,6 +29,19 @@ export interface HotkeyConfig {
    * Default `true`. Override per binding when needed.
    */
   preventDefault?: boolean;
+  /**
+   * Suppress the dev-mode warning when two bindings share the same combo + scope
+   * (a same-scope collision — one will silently shadow the other). Default
+   * `false`. Set `true` if you deliberately layer bindings and don't want the
+   * warning. Production builds never emit the warning regardless.
+   */
+  allowDuplicateBindings?: boolean;
+  /**
+   * Suppress the dev-mode warning when a binding's combo is reserved by the
+   * browser or OS (e.g. `mod+n`, `mod+t`) and cannot be intercepted by any JS.
+   * Default `false`. Production builds never emit the warning regardless.
+   */
+  allowReservedShortcuts?: boolean;
 }
 
 /** Resolved (defaults-merged) shape used internally. */
@@ -37,16 +50,21 @@ export type ResolvedHotkeyConfig = Required<HotkeyConfig>;
 /** A single registered shortcut. */
 export interface HotkeyBinding {
   /**
-   * Combo string. Modifiers and key are joined with `+`. Sequences (multi-step
-   * shortcuts like `'g i'`) are separated by a single space.
+   * Combo string, or an array of combo strings that all map to this handler.
    *
-   * Examples: `'mod+s'`, `'shift+/'`, `'g i'`, `'escape'`, `'mod+shift+k'`.
+   * A single combo joins modifiers and a key with `+`; sequences (multi-step
+   * shortcuts like `'g i'`) separate steps with a single space.
+   *
+   * Examples:
+   * - `'mod+s'` — single combo
+   * - `'g i'` — two-step sequence
+   * - `['mod+s', 'mod+shift+s']` — one handler, two combos
    *
    * The `mod` modifier resolves to `meta` on macOS and `ctrl` everywhere else.
    * To pin to a specific platform, use `meta` or `ctrl` explicitly.
    */
-  keys: string;
-  /** Handler invoked when the combo matches and the binding is active. */
+  keys: string | readonly string[];
+  /** Handler invoked when any of the binding's combos matches and it is active. */
   handler: (event: KeyboardEvent) => void;
   /**
    * Logical group for scoped activation. Bindings in `'global'` (default) always
@@ -55,6 +73,13 @@ export interface HotkeyBinding {
    * `ngrHotkeyScope` directive.
    */
   scope?: string;
+  /**
+   * Optional sub-grouping label for the cheatsheet. Bindings with the same
+   * `category` appear under a shared subheader within their scope. Useful when
+   * you have a dozen global shortcuts and want to break them into "Navigation",
+   * "Editing", "View", etc.
+   */
+  category?: string;
   /** Human description for the cheatsheet. Bindings without a description are hidden. */
   description?: string;
   /** Allow firing when focus is inside an input/textarea/contenteditable. */
@@ -65,7 +90,10 @@ export interface HotkeyBinding {
 
 /** Event emitted via `HotkeysService.onTrigger` (and reflected in `lastTriggered()`). */
 export interface HotkeyTriggerEvent {
-  /** The normalized combo string (e.g. `'mod+s'`). */
+  /**
+   * The specific combo string that matched. For a multi-combo binding, this is
+   * the one that actually fired — not necessarily the first one registered.
+   */
   combo: string;
   /** Scope the matched binding was registered in. */
   scope: string;

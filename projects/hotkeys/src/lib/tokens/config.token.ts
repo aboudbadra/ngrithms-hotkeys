@@ -9,4 +9,6 @@ export const DEFAULT_HOTKEY_CONFIG: ResolvedHotkeyConfig = {
   allowInInputs: false,
   sequenceTimeoutMs: 1000,
   preventDefault: true,
+  allowDuplicateBindings: false,
+  allowReservedShortcuts: false,
 };

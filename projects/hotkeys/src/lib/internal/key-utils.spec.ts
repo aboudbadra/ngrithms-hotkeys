@@ -4,6 +4,8 @@ import {
   isEditableTarget,
   isMacPlatform,
   parseHotkey,
+  parseHotkeyMulti,
+  reservedComboReason,
   stepMatchesEvent,
 } from './key-utils';
 
@@ -128,5 +130,57 @@ describe('isEditableTarget', () => {
   it('returns false for plain elements and null', () => {
     expect(isEditableTarget(document.createElement('div'))).toBe(false);
     expect(isEditableTarget(null)).toBe(false);
+  });
+});
+
+describe('parseHotkeyMulti', () => {
+  it('returns a single-entry array when given a string', () => {
+    const result = parseHotkeyMulti('mod+s');
+    expect(result).toHaveLength(1);
+    expect(result[0][0]).toMatchObject({ key: 's', mod: true });
+  });
+
+  it('returns one entry per string when given an array', () => {
+    const result = parseHotkeyMulti(['mod+s', 'mod+shift+s']);
+    expect(result).toHaveLength(2);
+    expect(result[0][0]).toMatchObject({ key: 's', mod: true, shift: false });
+    expect(result[1][0]).toMatchObject({ key: 's', mod: true, shift: true });
+  });
+
+  it('preserves order across the array', () => {
+    const result = parseHotkeyMulti(['a', 'b', 'c']);
+    expect(result.map((r) => r[0].key)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('throws on an empty array', () => {
+    expect(() => parseHotkeyMulti([])).toThrow(/keys array cannot be empty/);
+  });
+});
+
+describe('reservedComboReason', () => {
+  it('flags mod+n as new-window', () => {
+    const [step] = parseHotkey('mod+n');
+    expect(reservedComboReason(step)).toBe('new window');
+  });
+
+  it('flags mod+t as new-tab', () => {
+    const [step] = parseHotkey('mod+t');
+    expect(reservedComboReason(step)).toBe('new tab');
+  });
+
+  it('flags mod+shift+n as incognito', () => {
+    const [step] = parseHotkey('mod+shift+n');
+    expect(reservedComboReason(step)).toMatch(/incognito|private/);
+  });
+
+  it('does not flag non-reserved combos', () => {
+    expect(reservedComboReason(parseHotkey('mod+s')[0])).toBeNull();
+    expect(reservedComboReason(parseHotkey('mod+k')[0])).toBeNull();
+    expect(reservedComboReason(parseHotkey('mod+a')[0])).toBeNull();
+  });
+
+  it('does not flag bare keys without modifiers', () => {
+    expect(reservedComboReason(parseHotkey('n')[0])).toBeNull();
+    expect(reservedComboReason(parseHotkey('t')[0])).toBeNull();
   });
 });

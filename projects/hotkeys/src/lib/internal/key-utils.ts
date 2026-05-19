@@ -76,6 +76,19 @@ export function parseHotkey(spec: string): ComboStep[] {
   return steps.map(parseStep);
 }
 
+/**
+ * Parse a single combo string or an array of combo strings into an array of
+ * step sequences (one entry per combo). The matcher tries each in order — a
+ * binding fires if any of its combos match.
+ */
+export function parseHotkeyMulti(keys: string | readonly string[]): ComboStep[][] {
+  const list = typeof keys === 'string' ? [keys] : [...keys];
+  if (list.length === 0) {
+    throw new Error(`[@ngrithms/hotkeys] keys array cannot be empty`);
+  }
+  return list.map(parseHotkey);
+}
+
 function parseStep(step: string): ComboStep {
   const lower = step.toLowerCase();
   const result: ComboStep = {
@@ -206,6 +219,67 @@ function prettifyKey(key: string): string {
     default:
       return key.length === 1 ? key.toUpperCase() : key.charAt(0).toUpperCase() + key.slice(1);
   }
+}
+
+/**
+ * Combos reserved by browsers / operating systems that never reach the page,
+ * regardless of `preventDefault()`. Used by the dev-mode warning so users learn
+ * about the limitation at registration time rather than discovering it in
+ * production. Source: empirical testing across Chrome / Safari / Firefox on
+ * macOS, Windows, and Linux as of 2026.
+ *
+ * Returns `null` when the combo is fine, or a short human description when it
+ * is reserved (used in the warning text).
+ */
+export function reservedComboReason(combo: ComboStep): string | null {
+  // Multi-step bindings have at most one reserved step at the end; check each.
+  // (Most reserved combos are single-key with a modifier.)
+  const k = combo.key;
+  const hasMod = combo.mod || combo.meta || combo.ctrl;
+
+  if (hasMod && !combo.shift && !combo.alt) {
+    // Single mod (Cmd or Ctrl) + key — the largest reserved set.
+    switch (k) {
+      case 'n':
+        return 'new window';
+      case 't':
+        return 'new tab';
+      case 'w':
+        return 'close tab';
+      case 'q':
+        return 'quit application';
+      case 'r':
+        return 'reload page';
+      case 'l':
+        return 'focus address bar';
+      case 'tab':
+        return 'switch tabs';
+    }
+  }
+
+  if (hasMod && combo.shift && !combo.alt) {
+    switch (k) {
+      case 'n':
+        return 'open incognito / private window';
+      case 't':
+        return 'reopen closed tab';
+      case 'w':
+        return 'close all tabs';
+      case 'tab':
+        return 'switch tabs (reverse)';
+    }
+  }
+
+  if (k === 'f11') return 'toggle fullscreen';
+  if (k === 'f5') return 'reload page';
+
+  // Cmd+M minimizes on macOS — only flag if explicit meta (not mod, since mod+m
+  // on Linux/Windows is fine).
+  if (combo.meta && !combo.ctrl && !combo.shift && !combo.alt && k === 'm') {
+    return 'minimize window (macOS)';
+  }
+
+  return null;
 }
 
 /** True if focus is in an editable element. */

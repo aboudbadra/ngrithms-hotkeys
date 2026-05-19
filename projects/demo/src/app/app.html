@@ -3,11 +3,13 @@
     <div class="topbar__inner">
       <a class="brand" routerLink="/">
         <span class="brand__mark">@ngrithms</span>
-        <span class="brand__name">/hotkey</span>
+        <span class="brand__name">/hotkeys</span>
       </a>
       <nav class="nav">
-        <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Home</a>
-        <a routerLink="/live-demo" routerLinkActive="active">Live demo</a>
+        <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Features</a>
+        <a routerLink="/quick-start" routerLinkActive="active">Quick Start</a>
+        <a routerLink="/api" routerLinkActive="active">API</a>
+        <a routerLink="/examples" routerLinkActive="active">Examples</a>
       </nav>
       <a
         class="github"
@@ -24,5 +26,5 @@
     <router-outlet></router-outlet>
   </main>
 
-  <ngr-hotkey-cheatsheet />
+  <ngr-hotkey-cheatsheet [searchable]="true" />
 </div>
