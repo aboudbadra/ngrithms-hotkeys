@@ -19,6 +19,11 @@ updates:
       # TypeScript must stay inside the range the current Angular version supports.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # vitest runs through @angular/build, so its major moves with Angular.
+      - dependency-name: "vitest"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitest/*"
+        update-types: ["version-update:semver-major"]
     groups:
       # Angular packages peer-depend on each other's exact version,
       # so they must always move together.
