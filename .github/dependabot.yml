@@ -1,0 +1,41 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      # Angular majors (e.g. 22) need a coordinated upgrade: every @angular/*
+      # package, the CLI, ng-packagr and the TypeScript version they require.
+      # Do those by hand with `ng update`.
+      - dependency-name: "@angular/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@angular-devkit/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@schematics/angular"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "ng-packagr"
+        update-types: ["version-update:semver-major"]
+      # TypeScript must stay inside the range the current Angular version supports.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    groups:
+      # Angular packages peer-depend on each other's exact version,
+      # so they must always move together.
+      angular:
+        applies-to: version-updates
+        patterns: ["@angular/*", "@angular-devkit/*", "@schematics/angular", "ng-packagr"]
+      angular-security:
+        applies-to: security-updates
+        patterns: ["@angular/*", "@angular-devkit/*", "@schematics/angular", "ng-packagr"]
+      # Everything else: one monthly PR for minor and patch bumps...
+      minor-and-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+        patterns: ["*"]
+        exclude-patterns: ["@angular/*", "@angular-devkit/*", "@schematics/angular", "ng-packagr"]
+      # ...and one PR for security fixes in (mostly indirect) dependencies.
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+        exclude-patterns: ["@angular/*", "@angular-devkit/*", "@schematics/angular", "ng-packagr"]
