@@ -41,8 +41,8 @@ jobs:
             --defaults --skip-install --skip-git --style=scss \
             --routing=true --inline-style --inline-template --skip-tests
           cd probe
-          npm install --silent
-          npm install --silent "${{ steps.pack.outputs.tarball }}"
+          npm install --no-audit --no-fund --loglevel=error
+          npm install --no-audit --no-fund --loglevel=error "${{ steps.pack.outputs.tarball }}"
 
       - name: Wire the library into the probe app
         run: |
